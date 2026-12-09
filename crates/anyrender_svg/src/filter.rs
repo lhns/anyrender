@@ -338,6 +338,7 @@ fn convert_primitive(
                     unsupported = true
                 },
                 &mut crate::util::PatternCache::default(),
+                &|_| false,
             );
             if unsupported {
                 return None;

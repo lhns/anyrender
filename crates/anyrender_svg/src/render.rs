@@ -21,8 +21,12 @@ pub(crate) fn render_group<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>
     transform: Affine,
     error_handler: &mut F,
     patterns: &mut util::PatternCache,
+    stop: &dyn Fn(&S) -> bool,
 ) {
     for node in group.children() {
+        if stop(scene) {
+            return;
+        }
         match node {
             usvg::Node::Group(g) => {
                 let alpha = g.opacity().get();
@@ -114,7 +118,7 @@ pub(crate) fn render_group<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>
                     }
                 }
 
-                render_group(scene, g, group_transform, error_handler, patterns);
+                render_group(scene, g, group_transform, error_handler, patterns, stop);
 
                 if did_push_filter_layer {
                     scene.pop_layer();
@@ -122,12 +126,12 @@ pub(crate) fn render_group<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>
 
                 // Apply the group's mask, and any masks linked from it with `<mask mask="...">`
                 for mask in std::iter::successors(g.mask(), |mask| mask.mask()) {
-                    apply_mask(scene, mask, group_transform, error_handler, patterns);
+                    apply_mask(scene, mask, group_transform, error_handler, patterns, stop);
                 }
 
                 // Apply any clip-path that couldn't clip the layer directly
                 if let (Some(clip), Some(bounds)) = (clip, layer_bounds) {
-                    apply_clip_mask(scene, clip, group_transform, bounds);
+                    apply_clip_mask(scene, clip, group_transform, bounds, stop);
                 }
 
                 if did_push_layer {
@@ -210,14 +214,14 @@ pub(crate) fn render_group<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>
                         }
                     }
                     usvg::ImageKind::SVG(svg) => {
-                        render_group(scene, svg.root(), transform, error_handler, patterns);
+                        render_group(scene, svg.root(), transform, error_handler, patterns, stop);
                     }
                 }
             }
             usvg::Node::Text(text) => {
                 let flattened = text.flattened();
                 let transform = transform * util::to_affine(&flattened.transform());
-                render_group(scene, flattened, transform, error_handler, patterns);
+                render_group(scene, flattened, transform, error_handler, patterns, stop);
             }
         }
     }
@@ -293,6 +297,7 @@ fn apply_clip_mask<S: PaintScene>(
     clip: &usvg::ClipPath,
     transform: Affine,
     bounds: Rect,
+    stop: &dyn Fn(&S) -> bool,
 ) {
     scene.push_mask_layer(Fill::NonZero, MaskMode::Alpha, Affine::IDENTITY, &bounds);
     fill_clip_group(
@@ -300,13 +305,14 @@ fn apply_clip_mask<S: PaintScene>(
         clip.root(),
         transform * util::to_affine(&clip.transform()),
         bounds,
+        stop,
     );
     scene.pop_layer();
 
     // A clip path's own clip-path is in the same user space as the clip path itself,
     // and intersects with it.
     if let Some(clip) = clip.clip_path() {
-        apply_clip_mask(scene, clip, transform, bounds);
+        apply_clip_mask(scene, clip, transform, bounds, stop);
     }
 }
 
@@ -316,8 +322,12 @@ fn fill_clip_group<S: PaintScene>(
     group: &usvg::Group,
     transform: Affine,
     bounds: Rect,
+    stop: &dyn Fn(&S) -> bool,
 ) {
     for node in group.children() {
+        if stop(scene) {
+            return;
+        }
         match node {
             usvg::Node::Path(path) => {
                 if !path.is_visible() {
@@ -347,17 +357,17 @@ fn fill_clip_group<S: PaintScene>(
                             None,
                             None,
                         );
-                        fill_clip_group(scene, g, transform, bounds);
-                        apply_clip_mask(scene, clip, transform, bounds);
+                        fill_clip_group(scene, g, transform, bounds, stop);
+                        apply_clip_mask(scene, clip, transform, bounds, stop);
                         scene.pop_layer();
                     }
-                    None => fill_clip_group(scene, g, transform, bounds),
+                    None => fill_clip_group(scene, g, transform, bounds, stop),
                 }
             }
             usvg::Node::Text(text) => {
                 let flattened = text.flattened();
                 let transform = transform * util::to_affine(&flattened.transform());
-                fill_clip_group(scene, flattened, transform, bounds);
+                fill_clip_group(scene, flattened, transform, bounds, stop);
             }
             usvg::Node::Image(_) => {}
         }
@@ -372,6 +382,7 @@ fn apply_mask<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>(
     transform: Affine,
     error_handler: &mut F,
     patterns: &mut util::PatternCache,
+    stop: &dyn Fn(&S) -> bool,
 ) {
     let mode = match mask.kind() {
         usvg::MaskType::Alpha => MaskMode::Alpha,
@@ -380,7 +391,7 @@ fn apply_mask<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>(
     // Content outside of the mask's rect is masked out
     let rect = util::to_rect(mask.rect());
     scene.push_mask_layer(Fill::NonZero, mode, transform, &rect);
-    render_group(scene, mask.root(), transform, error_handler, patterns);
+    render_group(scene, mask.root(), transform, error_handler, patterns, stop);
     scene.pop_layer();
 }
 

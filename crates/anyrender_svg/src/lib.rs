@@ -72,6 +72,26 @@ pub fn render_svg_tree<S: PaintScene>(scene: &mut S, svg: &usvg::Tree, transform
         transform,
         &mut util::default_error_handler,
         &mut util::PatternCache::default(),
+        &|_| false,
+    );
+}
+
+/// [`render_svg_tree`], stopping as soon as `stop` says so (embedded-browser patch): checked
+/// before each node, so an embedder that bounds the work a draw emits also bounds the walk.
+/// Layers pushed are still popped; what was drawn so far stays.
+pub fn render_svg_tree_until<S: PaintScene>(
+    scene: &mut S,
+    svg: &usvg::Tree,
+    transform: Affine,
+    stop: impl Fn(&S) -> bool,
+) {
+    render::render_group(
+        scene,
+        svg.root(),
+        transform,
+        &mut util::default_error_handler,
+        &mut util::PatternCache::default(),
+        &stop,
     );
 }
 
@@ -90,6 +110,7 @@ pub fn render_svg_tree_with<S: PaintScene, F: FnMut(&mut S, &usvg::Node)>(
         transform,
         &mut |scene, node, _| error_handler(scene, node),
         &mut util::PatternCache::default(),
+        &|_| false,
     );
 }
 
@@ -99,6 +120,23 @@ mod tests {
     use anyrender::MaskMode;
     use anyrender::recording::{RenderCommand, Scene};
     use peniko::Fill;
+
+    #[test]
+    fn rendering_stops_when_told_to() {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{}</svg>"#,
+            r#"<rect width="9" height="9"/>"#.repeat(10)
+        );
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+        let mut scene = Scene::new();
+        render_svg_tree_until(&mut scene, &tree, Affine::IDENTITY, |s: &Scene| {
+            s.commands.len() >= 3
+        });
+        assert_eq!(scene.commands.len(), 3);
+        let mut scene = Scene::new();
+        render_svg_tree(&mut scene, &tree, Affine::IDENTITY);
+        assert_eq!(scene.commands.len(), 10);
+    }
 
     fn clip_rule(clip_attrs: &str, path_attrs: &str) -> Fill {
         let svg = format!(
