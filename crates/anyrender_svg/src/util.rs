@@ -293,7 +293,7 @@ fn to_pattern(
         Affine::IDENTITY,
         &mut default_error_handler,
         patterns,
-        &|_| false,
+        &|_, _| false,
     );
     if alpha < 1.0 {
         scene.pop_layer();

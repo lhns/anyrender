@@ -72,18 +72,19 @@ pub fn render_svg_tree<S: PaintScene>(scene: &mut S, svg: &usvg::Tree, transform
         transform,
         &mut util::default_error_handler,
         &mut util::PatternCache::default(),
-        &|_| false,
+        &|_, _| false,
     );
 }
 
 /// [`render_svg_tree`], stopping as soon as `stop` says so (embedded-browser patch): checked
-/// before each node, so an embedder that bounds the work a draw emits also bounds the walk.
+/// before each node and given it (to stop before converting a path too large to draw), so an
+/// embedder that bounds the work a draw emits also bounds the walk.
 /// Layers pushed are still popped; what was drawn so far stays.
 pub fn render_svg_tree_until<S: PaintScene>(
     scene: &mut S,
     svg: &usvg::Tree,
     transform: Affine,
-    stop: impl Fn(&S) -> bool,
+    stop: impl Fn(&S, &usvg::Node) -> bool,
 ) {
     render::render_group(
         scene,
@@ -110,7 +111,7 @@ pub fn render_svg_tree_with<S: PaintScene, F: FnMut(&mut S, &usvg::Node)>(
         transform,
         &mut |scene, node, _| error_handler(scene, node),
         &mut util::PatternCache::default(),
-        &|_| false,
+        &|_, _| false,
     );
 }
 
@@ -129,7 +130,7 @@ mod tests {
         );
         let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
         let mut scene = Scene::new();
-        render_svg_tree_until(&mut scene, &tree, Affine::IDENTITY, |s: &Scene| {
+        render_svg_tree_until(&mut scene, &tree, Affine::IDENTITY, |s: &Scene, _| {
             s.commands.len() >= 3
         });
         assert_eq!(scene.commands.len(), 3);

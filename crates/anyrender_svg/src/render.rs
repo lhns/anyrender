@@ -21,10 +21,10 @@ pub(crate) fn render_group<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>
     transform: Affine,
     error_handler: &mut F,
     patterns: &mut util::PatternCache,
-    stop: &dyn Fn(&S) -> bool,
+    stop: &dyn Fn(&S, &usvg::Node) -> bool,
 ) {
     for node in group.children() {
-        if stop(scene) {
+        if stop(scene, node) {
             return;
         }
         match node {
@@ -297,7 +297,7 @@ fn apply_clip_mask<S: PaintScene>(
     clip: &usvg::ClipPath,
     transform: Affine,
     bounds: Rect,
-    stop: &dyn Fn(&S) -> bool,
+    stop: &dyn Fn(&S, &usvg::Node) -> bool,
 ) {
     scene.push_mask_layer(Fill::NonZero, MaskMode::Alpha, Affine::IDENTITY, &bounds);
     fill_clip_group(
@@ -322,10 +322,10 @@ fn fill_clip_group<S: PaintScene>(
     group: &usvg::Group,
     transform: Affine,
     bounds: Rect,
-    stop: &dyn Fn(&S) -> bool,
+    stop: &dyn Fn(&S, &usvg::Node) -> bool,
 ) {
     for node in group.children() {
-        if stop(scene) {
+        if stop(scene, node) {
             return;
         }
         match node {
@@ -382,7 +382,7 @@ fn apply_mask<S: PaintScene, F: FnMut(&mut S, &usvg::Node, Affine)>(
     transform: Affine,
     error_handler: &mut F,
     patterns: &mut util::PatternCache,
-    stop: &dyn Fn(&S) -> bool,
+    stop: &dyn Fn(&S, &usvg::Node) -> bool,
 ) {
     let mode = match mask.kind() {
         usvg::MaskType::Alpha => MaskMode::Alpha,
